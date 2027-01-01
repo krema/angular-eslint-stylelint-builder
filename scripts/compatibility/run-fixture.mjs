@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -24,6 +24,16 @@ function run(command, args, cwd, expected = 0, environment = {}) {
     );
   }
   return result;
+}
+
+async function showOutput(label, result) {
+  const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
+  assert.match(output, /🔎 LintFuse/, 'Expected actual pretty terminal output');
+  console.log(`\n--- ${label} (exit ${result.status}) ---\n${output}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `### ${label} (exit ${result.status})\n\n\`\`\`text\n${output}\n\`\`\`\n\n`);
+  }
+  return output;
 }
 
 async function findTarball(directory, prefix) {
@@ -138,10 +148,35 @@ async function runFixture(row, manager, artifactDirectory, publishedAdapter) {
           assert.ok(JSON.stringify(report).includes('App.vue'), 'Configured embedded stylesheet missing from report');
       }
     };
+    const preview = async (label, expected) => {
+      let result;
+      if (row.track === 'angular') {
+        const configPath = join(directory, 'angular.json');
+        const original = await readFile(configPath, 'utf8');
+        const config = JSON.parse(original);
+        const options = config.projects.app.architect.lint.options;
+        options.format = 'pretty';
+        delete options.outputFile;
+        try {
+          await writeFile(configPath, JSON.stringify(config));
+          result = run(ng, ['lint', 'app'], directory, expected);
+        } finally {
+          await writeFile(configPath, original);
+        }
+      } else {
+        result = run(cli, ['--format', 'pretty'], directory, expected);
+      }
+      return showOutput(`${row.track} ${row.host} · ${manager} · ${label}`, result);
+    };
     await writeSources(directory, false, row.track === 'vite');
     await lint(0, []);
+    assert.match(await preview('Clean project', 0), /Linting passed/);
     await writeSources(directory, true, row.track === 'vite');
     await lint(1, ['no-debugger', 'color-no-invalid-hex']);
+    const findings = await preview('Lint findings', 1);
+    assert.match(findings, /no-debugger/);
+    assert.match(findings, /color-no-invalid-hex/);
+    assert.match(findings, /Linting failed/);
     if (row.track === 'vite') {
       const fallback = run(cli, ['--format', 'json', '--stylelint-files', 'src/App.vue'], directory, 1);
       const report = JSON.parse(fallback.stdout);
@@ -167,6 +202,7 @@ async function runFixture(row, manager, artifactDirectory, publishedAdapter) {
       config.projects.app.architect.lint.options.stylelintFilePatterns = [];
       await writeFile(join(directory, 'angular.json'), JSON.stringify(config));
       await lint(1, ['no-debugger'], true);
+      assert.match(await preview('Stylelint explicitly skipped', 1), /⏭️ Stylelint/);
     }
     // Malformed config must fail rather than be reported as a successful clean run.
     await writeFile(join(directory, 'eslint.config.mjs'), 'export default [;\n');
@@ -180,6 +216,7 @@ async function runFixture(row, manager, artifactDirectory, publishedAdapter) {
       row.track === 'angular' ? 1 : 2,
       'Invalid configuration must cause operational failure'
     );
+    assert.match(await preview('Invalid configuration', row.track === 'angular' ? 1 : 2), /Linting failed/);
     console.log(
       `Verified ${row.track} ${row.host}: ${manager} (clean, findings, configuration failure${row.track === 'angular' ? ', explicit empty patterns' : ''})`
     );

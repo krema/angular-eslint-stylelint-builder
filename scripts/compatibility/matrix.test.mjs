@@ -9,7 +9,7 @@ function packument(name, versions, makeMetadata = () => ({})) {
   };
 }
 
-const nodeReleases = ['20.19.0', '21.0.0', '22.12.0', '22.24.0', '24.15.0', '24.24.0'].map(version => ({
+const nodeReleases = ['20.19.0', '20.20.0', '21.0.0', '22.12.0', '22.24.0', '24.15.0', '24.24.0'].map(version => ({
   version: `v${version}`,
 }));
 const core = {
@@ -47,34 +47,34 @@ const loadFrom = data => async name => {
   return data[name];
 };
 
-test('current and prior stable major endpoints exclude prereleases and sort semantically', () => {
+test('latest stable version in each of the current and previous majors excludes prereleases and sorts semantically', () => {
   const metadata = packument('tool', ['11.0.0-next.1', '10.2.0', '9.10.0', '10.0.0', '9.0.0', '8.9.0']);
-  assert.deepEqual(endpoints(metadata), ['9.0.0', '9.10.0', '10.0.0', '10.2.0']);
+  assert.deepEqual(endpoints(metadata), ['9.10.0', '10.2.0']);
   assert.deepEqual(endpoints(packument('tool', ['9.0.0', '10.0.0'])), ['9.0.0', '10.0.0']);
   assert.throws(() => stableVersions({ name: 'empty', versions: {} }), /No stable versions/);
   assert.throws(() => endpoints(packument('tool', ['8.0.0', '10.0.0'])), /previous major/);
 });
 
-test('Node selection honors every selected engine, excludes odd-major runtimes, deduplicates endpoints', () => {
+test('Node selection uses latest compatible patches of boundary even majors and deduplicates endpoints', () => {
   assert.deepEqual(
     compatibleNodes(nodeReleases, [{ engines: { node: '^20.19.0 || ^22.13.0' } }, { engines: { node: '>=22.22.2' } }]),
     ['22.24.0']
   );
   assert.deepEqual(compatibleNodes(nodeReleases, [{ engines: { node: '^20.19.0 || >=24.0.0' } }]), [
-    '20.19.0',
+    '20.20.0',
     '24.24.0',
   ]);
   assert.deepEqual(compatibleNodes(nodeReleases, [{ engines: { node: '>=28' } }]), []);
 });
 
-test('generator produces separate full Cartesian boundary tracks with actual Angular DevKit versions', async () => {
+test('generator produces separate full Cartesian latest-major tracks with actual Angular DevKit versions', async () => {
   const report = await generateCompatibility({ load: loadFrom(makeRegistry()), nodeReleases, core, adapter });
-  assert.equal(report.matrix.angular.length, 128);
-  assert.equal(report.matrix.vite.length, 128);
+  assert.equal(report.matrix.angular.length, 16);
+  assert.equal(report.matrix.vite.length, 16);
   assert.equal(report.excluded.length, 0);
   assert.equal(
     new Set(report.matrix.angular.map(row => JSON.stringify([row.host, row.eslint, row.stylelint, row.node]))).size,
-    128
+    16
   );
   assert.ok(
     report.matrix.angular.every(
@@ -91,9 +91,9 @@ test('generator produces separate full Cartesian boundary tracks with actual Ang
 
 test('invalid peer intersections are recorded rather than silently omitted', async () => {
   const registry = makeRegistry();
-  registry.stylelint.versions['18.0.0'].peerDependencies = { eslint: '^10' };
+  registry.stylelint.versions['18.3.0'].peerDependencies = { eslint: '^10' };
   const report = await generateCompatibility({ load: loadFrom(registry), nodeReleases, core, adapter });
-  assert.equal(report.excluded.length, 16);
+  assert.equal(report.excluded.length, 4);
   assert.ok(report.excluded.every(row => row.reason.includes('requires eslint@^10') && !row.bridgeConstraint));
   const outdated = { ...core, peerDependencies: { ...core.peerDependencies, stylelint: '^17' } };
   const result = await generateCompatibility({ load: loadFrom(registry), nodeReleases, core: outdated, adapter });

@@ -128,7 +128,7 @@ jobs:
           writeFileSync('verified-compatibility.json', JSON.stringify(report, null, 2));
           const lines = [
             '## Verified LintFuse compatibility', '',
-            '| Technology | Verified boundary versions |', '| --- | --- |',
+            '| Technology | Verified latest stable versions per major |', '| --- | --- |',
             ...Object.entries(report.endpoints).map(([name, versions]) => `| ${name} | ${versions.join(', ')} |`), '',
             `- Angular: ${report.matrix.angular.length} valid cases`,
             `- Vite: ${report.matrix.vite.length} valid cases`,

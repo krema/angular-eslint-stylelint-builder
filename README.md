@@ -104,7 +104,7 @@ When `GITHUB_ACTIONS=true`, LintFuse emits file annotations and appends a Markdo
 
 ## Compatibility
 
-The support policy covers the current and previous stable major for Angular, Vite, ESLint and Stylelint, subject to their own Node.js engine and peer requirements. Angular CLI/DevKit and framework endpoints are paired at corresponding low/latest releases within each Angular major; Node.js is tested at the minimum and latest compatible stable even-major runtime releases. The initial LintFuse target ranges are shown below. New upstream releases trigger fresh compatibility discovery and verification; support is only confirmed by the full successful compatibility run.
+The support policy covers the current and previous stable major for Angular, Vite, ESLint and Stylelint, subject to their own Node.js engine and peer requirements. For every supported major, the newest stable minor and patch release is tested. Angular CLI/DevKit and framework versions are paired within each Angular major; Node.js is tested with the latest compatible stable release of the lowest and highest compatible even-numbered runtime majors. The initial LintFuse target ranges are shown below. New upstream releases trigger fresh compatibility discovery and verification; support is only confirmed by the full successful compatibility run.
 
 | Technology | Target major ranges |
 | --- | --- |
@@ -114,7 +114,7 @@ The support policy covers the current and previous stable major for Angular, Vit
 | Vite | 7, 8 |
 | Node.js | 20.19+; exact upstream engine intersection applies |
 
-[Compatibility workflow](https://github.com/krema/lintfuse/actions/workflows/integration-test.yml) generates exact stable endpoint combinations, tests packed packages in external npm and pnpm projects, and uploads a time-stamped `compatibility-verified` report only when the complete matrix succeeds. This report is the evidence for the tested versions; incompatible combinations are recorded separately.
+[Compatibility workflow](https://github.com/krema/lintfuse/actions/workflows/integration-test.yml) generates exact latest stable major combinations, tests packed packages in external npm and pnpm projects, and uploads a time-stamped `compatibility-verified` report only when the complete matrix succeeds. This report is the evidence for the tested versions; incompatible combinations are recorded separately.
 
 ## Development and releases
 

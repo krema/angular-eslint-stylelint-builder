@@ -1,7 +1,7 @@
 {
   "name": "lintfuse-workspace",
   "description": "Framework-independent ESLint and Stylelint bridge",
-  "author": "André Kremser",
+  "author": "krema",
   "license": "MIT",
   "private": true,
   "type": "module",
