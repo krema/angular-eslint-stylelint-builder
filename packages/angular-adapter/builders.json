@@ -1,0 +1,9 @@
+{
+  "builders": {
+    "lint": {
+      "implementation": "./dist/index.js",
+      "schema": "./dist/schema.json",
+      "description": "Run ESLint and Stylelint using LintFuse"
+    }
+  }
+}

@@ -1,30 +1,23 @@
 {
   "compilerOptions": {
-    "baseUrl": "tsconfig",
-    "moduleResolution": "node16",
-    "module": "node16",
-    "target": "es2022",
-    "lib": ["ES2022", "dom"],
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": [
+      "ES2022"
+    ],
     "strict": true,
-    "allowSyntheticDefaultImports": true,
-    "forceConsistentCasingInFileNames": true,
-    "strictPropertyInitialization": false,
-    "pretty": true,
-    "sourceMap": false,
-    "declaration": true,
-    "stripInternal": true,
+    "esModuleInterop": true,
     "skipLibCheck": true,
-    "outDir": "out/dist",
-    "noImplicitAny": false,
-    "typeRoots": ["node_modules/@types"],
-    "emitDecoratorMetadata": true,
-    "experimentalDecorators": true,
-    "noEmitOnError": true,
-    "noFallthroughCasesInSwitch": true,
-    "noImplicitThis": true,
-    "noUnusedParameters": false,
-    "noUnusedLocals": true,
-    "strictNullChecks": true,
-    "isolatedModules": true
-  }
+    "forceConsistentCasingInFileNames": true,
+    "verbatimModuleSyntax": true,
+    "types": [
+      "node",
+      "vitest/globals"
+    ],
+    "noEmit": true
+  },
+  "include": [
+    "packages/*/src/**/*.ts"
+  ]
 }

@@ -1,38 +1,113 @@
-name: Publish Package to npmjs
+name: Publish LintFuse packages
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: lintfuse-release-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  select-mode:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
     steps:
-      - name: Install pnpm
-        run: npm install -g pnpm
-
-      - name: ⤵️ Check out code from GitHub
-        uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Determine release phase
+        id: mode
+        shell: bash
+        run: |
+          if git ls-files '.changeset/*.md' | grep -v '^.changeset/README.md$' > /dev/null; then
+            echo 'mode=version' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mode=publish' >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: 🏗 Setup node version
-        uses: actions/setup-node@v3
+  version:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'version'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
         with:
-          node-version: 22
-          registry-url: 'https://registry.npmjs.org'
-          cache: 'pnpm'
-
-      - name: 🏗 Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: 🏗 Build
-        run: pnpm build
-
-      - name: 🚀 Release
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Create or update version pull request
+        uses: changesets/action@v1
+        with:
+          title: 'Release LintFuse packages'
+          commit: 'chore: version packages'
+          version: pnpm version-packages
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  verify:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
+    uses: ./.github/workflows/integration-test.yml
+
+  publish:
+    needs: [select-mode, verify]
+    if: github.ref == 'refs/heads/main' && needs.select-mode.outputs.mode == 'publish' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download verified package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: lintfuse-packages
+          path: release-artifacts
+      - name: Download verified compatibility evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: compatibility-verified
+          path: release-evidence
+      - name: Verify release revision and matrix evidence
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { createHash } from "node:crypto";
+            const evidence = JSON.parse(readFileSync("release-evidence/verified-compatibility.json", "utf8"));
+            const artifactHash = createHash("sha256").update(readFileSync("release-artifacts/SHA256SUMS")).digest("hex");
+            if (evidence.packageManifestHash !== artifactHash || evidence.commit !== process.env.GITHUB_SHA || !evidence.verifiedAt ||
+                !evidence.matrix?.angular?.length || !evidence.matrix?.vite?.length) {
+              throw new Error("Missing complete compatibility evidence for the release revision.");
+            }
+          '
+      - name: Verify artifact checksums
+        working-directory: release-artifacts
+        run: sha256sum --strict -c SHA256SUMS
+      - name: Publish independently versioned packages
+        env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: pnpm exec semantic-release
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release/publish.mjs release-artifacts --publish
