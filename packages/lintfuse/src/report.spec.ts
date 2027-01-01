@@ -84,6 +84,30 @@ describe('reports', () => {
     expect(output).not.toContain('\n::group::');
   });
 
+  it('snapshots the visible terminal output for all relevant run outcomes', async () => {
+    const issues = example();
+    const clean = example();
+    clean.eslint = { ...clean.eslint, status: 'passed', files: [file('src/main.ts', [])], fileCount: 1 };
+    clean.stylelint = { ...clean.stylelint, status: 'passed', files: [file('src/theme.css', [])], note: undefined };
+    clean.errors = 0;
+    clean.warnings = 0;
+    clean.success = true;
+    const warnings = { ...issues, eslint: clean.eslint, errors: 0, success: true };
+    const skipped = {
+      ...clean,
+      stylelint: { ...clean.stylelint, status: 'skipped' as const, files: [], fileCount: 0, note: 'No style files' },
+    };
+    const operational = {
+      ...clean,
+      success: false,
+      operationalError: true,
+      eslint: { ...clean.eslint, status: 'error' as const, files: [], fileCount: 0, error: 'Invalid ESLint config' },
+    };
+    for (const [label, result] of Object.entries({ clean, issues, warnings, skipped, operational })) {
+      expect(await formatReport(result, 'pretty')).toMatchSnapshot(label);
+    }
+  });
+
   it('renders text without emoji or animation and supports silent/quiet', async () => {
     const output = await formatReport(example(), 'text', { quiet: true, silent: true });
     expect(output).toContain('no-debugger');

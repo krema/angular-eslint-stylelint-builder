@@ -24,10 +24,7 @@ export function endpoints(packument) {
   if (majors.length !== 2 || majors[1] - majors[0] !== 1) {
     throw new Error(`Current and previous major versions unavailable for ${packument.name ?? 'package'}`);
   }
-  return majors.flatMap(major => {
-    const line = versions.filter(version => semver.major(version) === major);
-    return [...new Set([line[0], line.at(-1)])];
-  });
+  return majors.map(major => versions.findLast(version => semver.major(version) === major));
 }
 
 export function compatibleNodes(releases, manifests) {
@@ -37,7 +34,9 @@ export function compatibleNodes(releases, manifests) {
     .sort(semver.compare);
   const ranges = manifests.map(manifest => manifest.engines?.node ?? '*');
   const compatible = available.filter(version => ranges.every(range => semver.satisfies(version, range)));
-  return [...new Set([compatible[0], compatible.at(-1)].filter(Boolean))];
+  const majors = [...new Set(compatible.map(semver.major))];
+  const boundaryMajors = [...new Set([majors[0], majors.at(-1)].filter(major => major !== undefined))];
+  return boundaryMajors.map(major => compatible.findLast(version => semver.major(version) === major));
 }
 
 function selectedPeerConflict(manifests, selected) {
@@ -85,10 +84,8 @@ async function angularHosts(load, framework, cli) {
   return Promise.all(
     frameworks.map(async version => {
       const major = semver.major(version);
-      const frameworkLine = frameworks.filter(candidate => semver.major(candidate) === major);
-      const cliLine = clis.filter(candidate => semver.major(candidate) === major);
-      if (!cliLine.length) throw new Error(`No Angular CLI for framework ${version}`);
-      const cliVersion = version === frameworkLine[0] ? cliLine[0] : cliLine.at(-1);
+      const cliVersion = clis.find(candidate => semver.major(candidate) === major);
+      if (!cliVersion) throw new Error(`No Angular CLI for framework ${version}`);
       const cliMetadata = cli.versions[cliVersion];
       const selected = { [names.angular]: version, [names.cli]: cliVersion };
       for (const dependency of ['@angular-devkit/architect', '@angular-devkit/core']) {

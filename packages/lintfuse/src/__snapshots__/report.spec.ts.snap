@@ -1,0 +1,74 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`reports > snapshots the visible terminal output for all relevant run outcomes > clean 1`] = `
+"🔎 LintFuse
+
+✅ ESLint     passed      1 files    0.75s
+✅ Stylelint  passed      1 files    0.50s
+
+────────────────────────────────────────
+2 files · 0 errors · 0 warnings
+Linting passed in 1.25s
+"
+`;
+
+exports[`reports > snapshots the visible terminal output for all relevant run outcomes > issues 1`] = `
+"🔎 LintFuse
+
+❌ ESLint     issues      2 files    0.75s
+⚠️ Stylelint  issues      1 files    0.50s
+Stylelint: Using configured styles
+
+  src/source, file.ts
+    2:3     error   ESLint  no-debugger  Unexpected <debugger> & "quote" ::group:: 100%
+
+  src/theme.css
+    4:5     warning Stylelint  color-no-invalid-hex  Invalid color
+
+────────────────────────────────────────
+3 files · 1 errors · 1 warnings
+Linting failed in 1.25s
+"
+`;
+
+exports[`reports > snapshots the visible terminal output for all relevant run outcomes > operational 1`] = `
+"🔎 LintFuse
+
+❌ ESLint     error       0 files    0.75s
+✅ Stylelint  passed      1 files    0.50s
+ESLint: Invalid ESLint config
+
+────────────────────────────────────────
+1 files · 0 errors · 0 warnings
+Linting failed in 1.25s
+"
+`;
+
+exports[`reports > snapshots the visible terminal output for all relevant run outcomes > skipped 1`] = `
+"🔎 LintFuse
+
+✅ ESLint     passed      1 files    0.75s
+⏭️ Stylelint  skipped     0 files    0.50s
+Stylelint: No style files
+
+────────────────────────────────────────
+1 files · 0 errors · 0 warnings
+Linting passed in 1.25s
+"
+`;
+
+exports[`reports > snapshots the visible terminal output for all relevant run outcomes > warnings 1`] = `
+"🔎 LintFuse
+
+✅ ESLint     passed      1 files    0.75s
+⚠️ Stylelint  issues      1 files    0.50s
+Stylelint: Using configured styles
+
+  src/theme.css
+    4:5     warning Stylelint  color-no-invalid-hex  Invalid color
+
+────────────────────────────────────────
+2 files · 0 errors · 1 warnings
+Linting passed in 1.25s
+"
+`;
