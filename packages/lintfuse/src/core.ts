@@ -63,7 +63,7 @@ async function runStylelint(options: LintOptions): Promise<LinterRun> {
     const configFile = options.stylelintConfig ? resolve(options.root, options.stylelintConfig) : undefined;
     const selection = options.stylelintFilePatterns
       ? { files: options.stylelintFilePatterns, note: undefined }
-      : await discoverStylelintFiles(library, options.root, configFile);
+      : await discoverStylelintFiles(library, options.root, configFile, options.stylelintIgnorePatterns);
     if (!selection.files.length) {
       if (selection.note) return errorState(name, started, new Error(selection.note));
       return state(name, started, [], 'No Stylelint files matched.');

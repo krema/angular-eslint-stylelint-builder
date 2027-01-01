@@ -36,7 +36,8 @@ export interface StylelintSelection {
 export async function discoverStylelintFiles(
   linter: typeof stylelint,
   root: string,
-  configFile?: string
+  configFile?: string,
+  ignorePatterns: string[] = []
 ): Promise<StylelintSelection> {
   const nativeIgnore = ignore();
   // Avoid resolving configurations for candidates excluded by Stylelint's standard ignore file.
@@ -46,6 +47,7 @@ export async function discoverStylelintFiles(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
+  nativeIgnore.add(ignorePatterns);
   const candidates = (await listFiles(root)).filter(
     file => !nativeIgnore.ignores(relative(root, file).split(sep).join('/'))
   );

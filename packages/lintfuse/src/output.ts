@@ -42,5 +42,5 @@ export function sanitizeDiagnostic(value: string): string {
     const code = char.charCodeAt(0);
     return code < 32 || (code >= 127 && code <= 159) ? ' ' : char;
   }).join('');
-  return cleaned.startsWith('::') ? `LintFuse: ${cleaned}` : cleaned;
+  return cleaned.trimStart().startsWith('::') ? `LintFuse: ${cleaned}` : cleaned;
 }

@@ -64,6 +64,32 @@ describe('LintFuse core', () => {
     expect(result.errors).toBe(3);
   });
 
+  it('applies explicit ignore patterns after the native ignore file in automatic discovery', async () => {
+    await mkdir(resolve(root, 'ignored'));
+    await writeFile(resolve(root, 'ignored/stylelint.config.mjs'), 'export default [;');
+    await writeFile(resolve(root, 'ignored/view.html'), '<style>.x { color: #zzzzzz; }</style>');
+    await writeFile(resolve(root, 'restored.vue'), '<style>.x { color: #zzzzzz; }</style>');
+    await writeFile(resolve(root, 'good.css'), '.x { color: red; }');
+    await writeFile(resolve(root, '.stylelintignore'), 'restored.vue\n');
+    const patterns = ['ignored/', '!restored.vue'];
+    const linter = await loadStylelint(root);
+    const selected = await discoverStylelintFiles(linter, root, undefined, patterns);
+    expect(selected.files).toContain(resolve(root, 'restored.vue'));
+    expect(selected.files.some(file => file.includes('/ignored/'))).toBe(false);
+    // Stylelint remains authoritative about the final ignore outcome, including versions with additional ignore checks.
+    const native = await linter.lint({
+      cwd: root,
+      files: selected.files,
+      ignorePattern: patterns,
+      allowEmptyInput: true,
+    });
+    const result = await runLint({ root, eslintFilePatterns: [], stylelintIgnorePatterns: patterns });
+    expect(result.operationalError, JSON.stringify(result)).toBe(false);
+    expect(result.stylelint.files.map(file => file.filePath)).toEqual(
+      native.results.filter(file => !file.ignored).map(file => file.source)
+    );
+  });
+
   it('combines sequential ESLint and Stylelint fixes in one tagged-template source', async () => {
     await writeFile(
       resolve(root, 'stylelint.config.mjs'),
