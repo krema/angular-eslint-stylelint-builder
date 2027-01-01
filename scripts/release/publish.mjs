@@ -13,6 +13,8 @@ const packages = [
 ];
 
 const releaseTag = artifact => `${artifact.name}@${artifact.version}`;
+const attemptTag = artifact => `lintfuse-release-attempt/${releaseTag(artifact)}`;
+const pollDelays = [5_000, 10_000, 20_000, 30_000, ...Array(12).fill(60_000)];
 
 export async function readArtifacts(artifactDirectory, root = process.cwd()) {
   const entries = (await readdir(artifactDirectory)).filter(file => file.endsWith('.tgz'));
@@ -90,19 +92,33 @@ async function classify(artifact, operations) {
   if (latest && (!semver.valid(latest.version) || semver.gt(latest.version, artifact.version))) {
     throw new Error(`Refusing to publish ${releaseTag(artifact)} below the existing latest version.`);
   }
+  const attempt = await operations.attemptIntegrity(artifact);
+  if (attempt !== null) {
+    if (attempt !== artifact.integrity)
+      throw new Error(`Pending publication has different integrity for ${releaseTag(artifact)}.`);
+    return { artifact, mode: 'uncertain' };
+  }
+  if (!latest && !(await operations.packageExists(artifact.name))) return { artifact, mode: 'bootstrap' };
   return { artifact, mode: 'publish' };
 }
 
 async function waitForVerifiedVersion(artifact, operations) {
-  for (let attempt = 0; attempt < 12; attempt++) {
+  // Registry scanning can delay publication for minutes. Never retry npm publish
+  // just because a read has not observed the accepted version yet.
+  for (const interval of [...pollDelays, 0]) {
     const metadata = await operations.lookup(artifact.name, artifact.version);
     if (metadata) {
       verifyIntegrity(artifact, metadata);
       return;
     }
-    await operations.wait(2500);
+    if (interval) {
+      operations.log(`Waiting ${interval / 1000}s for registry visibility of ${releaseTag(artifact)}...`);
+      await operations.wait(interval);
+    }
   }
-  throw new Error(`Registry did not make ${releaseTag(artifact)} available after publication.`);
+  throw new Error(
+    `Registry did not make ${releaseTag(artifact)} available after publication. The release attempt remains recorded. Do not retry publication until npm confirms its state.`
+  );
 }
 
 /** Publishes core first, then adapter. A tagged version is immutable; an untagged existing version is recoverable only by hash. */
@@ -114,6 +130,11 @@ export async function releaseArtifacts(artifacts, operations, { dryRun = true } 
   const candidates = [];
   for (const artifact of artifacts) candidates.push(await classify(artifact, operations));
 
+  if (!dryRun && candidates.some(candidate => candidate.mode === 'bootstrap')) {
+    throw new Error(
+      'npm package does not exist yet. Complete the explicitly authorized first publication from the verified tarball, configure Trusted Publishing, and rerun.'
+    );
+  }
   const [coreCandidate, adapterCandidate] = candidates;
   if (adapterCandidate.mode !== 'released') {
     const range = adapter.dependencies[core.name];
@@ -130,9 +151,24 @@ export async function releaseArtifacts(artifacts, operations, { dryRun = true } 
     if (dryRun) continue;
 
     if (mode === 'publish') {
-      await operations.publish(artifact);
-      await waitForVerifiedVersion(artifact, operations);
-    } else if (mode === 'resume') {
+      await operations.recordAttempt(artifact);
+      let submissionError;
+      try {
+        await operations.publish(artifact);
+      } catch (error) {
+        // An interrupted CLI can still have sent a valid submission to npm.
+        submissionError = error;
+        operations.log(
+          `npm publish did not report success for ${releaseTag(artifact)}. Checking registry before stopping.`
+        );
+      }
+      try {
+        await waitForVerifiedVersion(artifact, operations);
+      } catch (verificationError) {
+        if (submissionError) throw new Error(verificationError.message, { cause: submissionError });
+        throw verificationError;
+      }
+    } else if (mode === 'resume' || mode === 'uncertain') {
       await waitForVerifiedVersion(artifact, operations);
     }
 
@@ -145,7 +181,7 @@ export async function releaseArtifacts(artifacts, operations, { dryRun = true } 
 }
 
 async function registryLookup(name, version) {
-  const url = `${registryUrl}/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
+  const url = `${registryUrl}/${encodeURIComponent(name)}${version === undefined ? '' : `/${encodeURIComponent(version)}`}`;
   for (let attempt = 0; attempt < 3; attempt++) {
     let response;
     try {
@@ -170,6 +206,23 @@ function hasTag(tag) {
   if (result.status === 0) return true;
   if (result.status === 1) return false;
   throw new Error(`Unable to check Git tag ${tag}.`);
+}
+
+function attemptIntegrity(artifact) {
+  const tag = attemptTag(artifact);
+  if (!hasTag(tag)) return null;
+  const contents = execFileSync('git', ['for-each-ref', '--format=%(contents)', `refs/tags/${tag}`], {
+    encoding: 'utf8',
+  }).trim();
+  if (!/^sha512-[A-Za-z0-9+/=]+$/.test(contents))
+    throw new Error(`Invalid release attempt integrity for ${releaseTag(artifact)}.`);
+  return contents;
+}
+
+function recordAttempt(artifact) {
+  const tag = attemptTag(artifact);
+  execFileSync('git', ['tag', '-a', tag, '-m', artifact.integrity, process.env.GITHUB_SHA], { stdio: 'inherit' });
+  execFileSync('git', ['push', 'origin', `refs/tags/${tag}`], { stdio: 'inherit' });
 }
 
 async function githubRelease(artifact) {
@@ -211,8 +264,23 @@ async function main() {
     throw new Error('Usage: node scripts/release/publish.mjs <artifact-directory> [--dry-run|--publish]');
   }
   const dryRun = mode === '--dry-run';
-  if (!dryRun && (process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REF !== 'refs/heads/main')) {
+  if (
+    !dryRun &&
+    (process.env.GITHUB_ACTIONS !== 'true' ||
+      process.env.GITHUB_REF !== 'refs/heads/main' ||
+      process.env.NPM_RELEASE_ENABLED !== 'true' ||
+      !process.env.ACTIONS_ID_TOKEN_REQUEST_URL ||
+      !process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)
+  ) {
     throw new Error('Live publication requires the gated GitHub Actions main-branch workflow.');
+  }
+  if (!dryRun) {
+    const npmVersion = execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim();
+    if (!semver.satisfies(npmVersion, '>=11.5.1') || !semver.satisfies(process.versions.node, '>=22.14.0')) {
+      throw new Error('Trusted publishing requires npm 11.5.1+ and Node.js 22.14+');
+    }
+    if (process.env.NODE_AUTH_TOKEN || process.env.NPM_TOKEN)
+      throw new Error('Regular releases use OIDC only. Remove npm tokens from this job.');
   }
   const artifacts = await readArtifacts(directory);
   await releaseArtifacts(
@@ -220,11 +288,14 @@ async function main() {
     {
       hasTag,
       lookup: registryLookup,
+      packageExists: async name => Boolean(await registryLookup(name)),
+      attemptIntegrity,
+      recordAttempt,
       publish: artifact =>
         execFileSync(
           'npm',
           ['publish', artifact.file, '--access', 'public', '--ignore-scripts', '--registry', registryUrl],
-          { stdio: 'inherit' }
+          { stdio: 'inherit', timeout: 120_000 }
         ),
       tag: tag => {
         execFileSync('git', ['tag', tag, process.env.GITHUB_SHA], { stdio: 'inherit' });

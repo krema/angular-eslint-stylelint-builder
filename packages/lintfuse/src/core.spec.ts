@@ -148,6 +148,29 @@ describe('LintFuse core', () => {
     expect(exitCode(bad)).toBe(2);
   });
 
+  it('enforces warning thresholds even when quiet and permits forcing lint findings', async () => {
+    await writeFile(
+      resolve(root, 'eslint.config.mjs'),
+      "export default [{files:['**/*.js'],rules:{'no-debugger':'warn'}}];"
+    );
+    await writeFile(resolve(root, 'app.js'), 'debugger;\n');
+    const options = { root, eslintFilePatterns: ['app.js'], stylelintFilePatterns: [] };
+    expect(exitCode(await runLint(options))).toBe(0);
+    expect(exitCode(await runLint({ ...options, quiet: true, maxWarnings: 0 }))).toBe(1);
+    expect(exitCode(await runLint({ ...options, maxWarnings: 0, force: true }))).toBe(0);
+  });
+
+  it('preserves operational failure for invalid Stylelint options', async () => {
+    await writeFile(
+      resolve(root, 'stylelint.config.mjs'),
+      "export default {rules:{'color-hex-length':'invalid-option'}};"
+    );
+    await writeFile(resolve(root, 'style.css'), '.x { color: #123456; }');
+    const result = await runLint({ root, eslintFilePatterns: [], force: true });
+    expect(result.stylelint.status).toBe('error');
+    expect(exitCode(result)).toBe(2);
+  });
+
   it('writes fixes and evaluates final file contents', async () => {
     await writeFile(resolve(root, 'app.js'), 'const answer = 42\n');
     const result = await runLint({ root, eslintFilePatterns: ['app.js'], stylelintFilePatterns: [], fix: true });

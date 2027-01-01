@@ -24,14 +24,18 @@ const adapter = {
 const artifacts = [core, adapter];
 const tag = artifact => `${artifact.name}@${artifact.version}`;
 
-function makeOperations({ published = [], tags = [] } = {}) {
+function makeOperations({ published = [], tags = [], missingPackages = [], attempts = [] } = {}) {
   const trace = [];
   const registry = new Map(
     published.map(artifact => [tag(artifact), { version: artifact.version, dist: { integrity: artifact.integrity } }])
   );
   const gitTags = new Set(tags.map(tag));
+  const pending = new Map(attempts.map(artifact => [tag(artifact), artifact.integrity]));
   const operations = {
     hasTag: value => gitTags.has(value),
+    packageExists: name => !missingPackages.includes(name),
+    attemptIntegrity: artifact => pending.get(tag(artifact)) ?? null,
+    recordAttempt: artifact => pending.set(tag(artifact), artifact.integrity),
     lookup: (name, version) => registry.get(`${name}@${version}`) ?? null,
     publish: artifact => {
       trace.push(`publish ${tag(artifact)}`);
@@ -45,7 +49,7 @@ function makeOperations({ published = [], tags = [] } = {}) {
     wait: () => undefined,
     log: () => undefined,
   };
-  return { trace, operations, registry, gitTags };
+  return { trace, operations, registry, gitTags, pending };
 }
 
 const execute = (operations, selected = artifacts) => releaseArtifacts(selected, operations, { dryRun: false });
@@ -80,23 +84,73 @@ test('fresh publication verifies the core before publishing the adapter', async 
   ]);
 });
 
-test('partial publication retry skips core and publishes the still-missing adapter', async () => {
-  const { operations, trace } = makeOperations();
+test('partial publication resumes after registry confirms the interrupted adapter submission', async () => {
+  const { operations, trace, registry, pending } = makeOperations();
   const publish = operations.publish;
   operations.publish = artifact => {
     if (artifact === adapter) throw new Error('npm unavailable');
     publish(artifact);
   };
-  await assert.rejects(execute(operations), /npm unavailable/);
+  await assert.rejects(execute(operations), /Registry did not make/);
+  assert.ok(pending.has(tag(adapter)));
+  registry.set(tag(adapter), { version: adapter.version, dist: { integrity: adapter.integrity } });
   operations.publish = publish;
   trace.length = 0;
   await execute(operations);
-  assert.deepEqual(trace, [
-    `release ${tag(core)}`,
-    `publish ${tag(adapter)}`,
-    `tag ${tag(adapter)}`,
-    `release ${tag(adapter)}`,
-  ]);
+  assert.deepEqual(trace, [`release ${tag(core)}`, `tag ${tag(adapter)}`, `release ${tag(adapter)}`]);
+});
+
+test('never resubmits an uncertain earlier release until npm confirms its state', async () => {
+  const { operations, trace } = makeOperations({ attempts: [core] });
+  assert.equal((await releaseArtifacts(artifacts, operations))[0].mode, 'uncertain');
+  await assert.rejects(execute(operations), /Do not retry publication/);
+  assert.deepEqual(trace, []);
+});
+
+test('refuses different candidate bytes for a pending release', async () => {
+  const { operations, trace } = makeOperations({ attempts: [{ ...core, integrity: 'sha512-different' }] });
+  await assert.rejects(execute(operations), /Pending publication has different integrity/);
+  assert.deepEqual(trace, []);
+});
+
+test('an uncreated package requires explicit initial npm bootstrap before live publication', async () => {
+  const { operations, trace } = makeOperations({ missingPackages: [core.name] });
+  assert.equal((await releaseArtifacts(artifacts, operations))[0].mode, 'bootstrap');
+  await assert.rejects(execute(operations), /Complete the explicitly authorized first publication/);
+  assert.deepEqual(trace, []);
+});
+
+test('record the verified integrity before invoking npm publish', async () => {
+  const { operations, pending, trace } = makeOperations();
+  const publish = operations.publish;
+  operations.publish = artifact => {
+    assert.equal(pending.get(tag(artifact)), artifact.integrity);
+    publish(artifact);
+  };
+  await execute(operations);
+  assert.ok(trace.includes(`publish ${tag(core)}`));
+});
+
+test('allows delayed registry visibility and verifies a submission even when npm exits with an error', async () => {
+  const { operations, trace, registry } = makeOperations();
+  const intervals = [];
+  let pending;
+  operations.publish = artifact => {
+    trace.push(`publish ${tag(artifact)}`);
+    pending = artifact;
+    throw new Error('transport disconnected');
+  };
+  operations.wait = interval => {
+    intervals.push(interval);
+    if (interval >= 20_000)
+      registry.set(tag(pending), { version: pending.version, dist: { integrity: pending.integrity } });
+  };
+  await execute(operations);
+  assert.deepEqual(intervals, [5000, 10000, 20000, 5000, 10000, 20000]);
+  assert.deepEqual(
+    trace.filter(value => value.startsWith('publish ')),
+    [`publish ${tag(core)}`, `publish ${tag(adapter)}`]
+  );
 });
 
 test('recovers published version with missing tag if integrity matches', async () => {

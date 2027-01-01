@@ -1,4 +1,5 @@
-import { Architect } from '@angular-devkit/architect';
+import { Architect, type BuilderContext } from '@angular-devkit/architect';
+import { builder } from './index.js';
 import { TestingArchitectHost } from '@angular-devkit/architect/testing/index.js';
 import { logging, schema } from '@angular-devkit/core';
 import type { JsonValue } from '@angular-devkit/core';
@@ -90,6 +91,18 @@ describe('Angular adapter', () => {
     expect(source).not.toContain('else');
     const report = await fs.readFile('test/lint-report.json', 'utf8');
     expect(() => JSON.parse(report)).not.toThrow();
+  });
+
+  it('executes the source adapter and reports output-file failures', async () => {
+    const context = { workspaceRoot: path.resolve('test'), logger } as unknown as BuilderContext;
+    const options = { eslintFilePatterns: ['src/**/*.ts'], stylelintFilePatterns: ['src/**/*.css'] };
+    const result = await builder({ ...options, format: 'text', noEslintrc: true }, context);
+    expect(result.success).toBe(false);
+    expect(log.join('\n')).toContain('noEslintrc is deprecated');
+    expect(log.join('\n')).toContain('no-debugger');
+    const broken = await builder({ ...options, format: 'json', outputFile: 'src' }, context);
+    expect(broken.success).toBe(false);
+    expect(log.join('\n')).toMatch(/EISDIR|illegal operation|directory/i);
   });
 
   it('accepts and deprecates the legacy noEslintrc option', async () => {

@@ -3,8 +3,8 @@
 exports[`reports > snapshots the visible terminal output for all relevant run outcomes > clean 1`] = `
 "🔎 LintFuse
 
-✅ ESLint     passed      1 files    0.75s
-✅ Stylelint  passed      1 files    0.50s
+✅ ESLint     passed      1 file     0.75s
+✅ Stylelint  passed      1 file     0.50s
 
 ────────────────────────────────────────
 2 files · 0 errors · 0 warnings
@@ -16,7 +16,7 @@ exports[`reports > snapshots the visible terminal output for all relevant run ou
 "🔎 LintFuse
 
 ❌ ESLint     issues      2 files    0.75s
-⚠️ Stylelint  issues      1 files    0.50s
+⚠️ Stylelint  issues      1 file     0.50s
 Stylelint: Using configured styles
 
   src/source, file.ts
@@ -26,7 +26,7 @@ Stylelint: Using configured styles
     4:5     warning Stylelint  color-no-invalid-hex  Invalid color
 
 ────────────────────────────────────────
-3 files · 1 errors · 1 warnings
+3 files · 1 error · 1 warning
 Linting failed in 1.25s
 "
 `;
@@ -35,11 +35,11 @@ exports[`reports > snapshots the visible terminal output for all relevant run ou
 "🔎 LintFuse
 
 ❌ ESLint     error       0 files    0.75s
-✅ Stylelint  passed      1 files    0.50s
+✅ Stylelint  passed      1 file     0.50s
 ESLint: Invalid ESLint config
 
 ────────────────────────────────────────
-1 files · 0 errors · 0 warnings
+1 file · 0 errors · 0 warnings
 Linting failed in 1.25s
 "
 `;
@@ -47,12 +47,12 @@ Linting failed in 1.25s
 exports[`reports > snapshots the visible terminal output for all relevant run outcomes > skipped 1`] = `
 "🔎 LintFuse
 
-✅ ESLint     passed      1 files    0.75s
+✅ ESLint     passed      1 file     0.75s
 ⏭️ Stylelint  skipped     0 files    0.50s
 Stylelint: No style files
 
 ────────────────────────────────────────
-1 files · 0 errors · 0 warnings
+1 file · 0 errors · 0 warnings
 Linting passed in 1.25s
 "
 `;
@@ -60,15 +60,15 @@ Linting passed in 1.25s
 exports[`reports > snapshots the visible terminal output for all relevant run outcomes > warnings 1`] = `
 "🔎 LintFuse
 
-✅ ESLint     passed      1 files    0.75s
-⚠️ Stylelint  issues      1 files    0.50s
+✅ ESLint     passed      1 file     0.75s
+⚠️ Stylelint  issues      1 file     0.50s
 Stylelint: Using configured styles
 
   src/theme.css
     4:5     warning Stylelint  color-no-invalid-hex  Invalid color
 
 ────────────────────────────────────────
-2 files · 0 errors · 1 warnings
+2 files · 0 errors · 1 warning
 Linting passed in 1.25s
 "
 `;

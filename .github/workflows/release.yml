@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Dry run or publish verified packages
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+        required: true
 
 concurrency:
   group: lintfuse-release-${{ github.repository }}
@@ -19,17 +26,25 @@ jobs:
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Determine release phase
         id: mode
         shell: bash
+        env:
+          REQUESTED_MODE: ${{ inputs.mode }}
+          RELEASE_ENABLED: ${{ vars.NPM_RELEASE_ENABLED }}
         run: |
-          if git ls-files '.changeset/*.md' | grep -v '^.changeset/README.md$' > /dev/null; then
+          if [[ "$REQUESTED_MODE" == 'dry-run' ]]; then
+            echo 'mode=dry-run' >> "$GITHUB_OUTPUT"
+          elif git ls-files '.changeset/*.md' | grep -v '^.changeset/README.md$' > /dev/null; then
             echo 'mode=version' >> "$GITHUB_OUTPUT"
-          else
+          elif [[ "$RELEASE_ENABLED" == 'true' ]]; then
             echo 'mode=publish' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mode=dry-run' >> "$GITHUB_OUTPUT"
+            echo 'Publication is paused. Set NPM_RELEASE_ENABLED only after explicit release approval.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
   version:
@@ -40,74 +55,114 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Set automated commit identity
+        run: |
+          git config --local user.name krema
+          git config --local user.email krema@users.noreply.github.com
       - name: Create or update version pull request
-        uses: changesets/action@v1
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
         with:
           title: 'Release LintFuse packages'
           commit: 'chore: version packages'
           version: pnpm version-packages
+          setupGitUser: false
+          commitMode: git-cli
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_AUTHOR_NAME: krema
+          GIT_AUTHOR_EMAIL: krema@users.noreply.github.com
+          GIT_COMMITTER_NAME: krema
+          GIT_COMMITTER_EMAIL: krema@users.noreply.github.com
 
   verify:
     needs: select-mode
-    if: needs.select-mode.outputs.mode == 'publish'
+    if: needs.select-mode.outputs.mode == 'publish' || needs.select-mode.outputs.mode == 'dry-run'
     uses: ./.github/workflows/integration-test.yml
 
-  publish:
-    needs: [select-mode, verify]
-    if: github.ref == 'refs/heads/main' && needs.select-mode.outputs.mode == 'publish' && needs.verify.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  security:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish' || needs.select-mode.outputs.mode == 'dry-run'
     permissions:
-      contents: write
-      id-token: write
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/security.yml
+
+  dry-run:
+    needs: [select-mode, verify, security]
+    if: needs.select-mode.outputs.mode == 'dry-run' && needs.verify.result == 'success' && needs.security.result == 'success'
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Download verified package artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lintfuse-packages
           path: release-artifacts
-      - name: Download verified compatibility evidence
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compatibility-verified
           path: release-evidence
       - name: Verify release revision and matrix evidence
+        run: node scripts/release/verify-evidence.mjs release-artifacts release-evidence/verified-compatibility.json
+      - name: Verify release plan without publication
+        run: node scripts/release/publish.mjs release-artifacts --dry-run
+
+  publish:
+    needs: [select-mode, verify, security]
+    if: github.ref == 'refs/heads/main' && needs.select-mode.outputs.mode == 'publish' && needs.verify.result == 'success' && needs.security.result == 'success' && vars.NPM_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: npm-release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Set automated tag identity
         run: |
-          node --input-type=module -e '
-            import { readFileSync } from "node:fs";
-            import { createHash } from "node:crypto";
-            const evidence = JSON.parse(readFileSync("release-evidence/verified-compatibility.json", "utf8"));
-            const artifactHash = createHash("sha256").update(readFileSync("release-artifacts/SHA256SUMS")).digest("hex");
-            if (evidence.packageManifestHash !== artifactHash || evidence.commit !== process.env.GITHUB_SHA || !evidence.verifiedAt ||
-                !evidence.matrix?.angular?.length || !evidence.matrix?.vite?.length) {
-              throw new Error("Missing complete compatibility evidence for the release revision.");
-            }
-          '
-      - name: Verify artifact checksums
-        working-directory: release-artifacts
-        run: sha256sum --strict -c SHA256SUMS
-      - name: Publish independently versioned packages
+          git config --local user.name krema
+          git config --local user.email krema@users.noreply.github.com
+      - name: Download verified package artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lintfuse-packages
+          path: release-artifacts
+      - name: Download verified compatibility evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compatibility-verified
+          path: release-evidence
+      - name: Verify release revision and matrix evidence
+        run: node scripts/release/verify-evidence.mjs release-artifacts release-evidence/verified-compatibility.json
+      - name: Verify release plan without publication
+        run: node scripts/release/publish.mjs release-artifacts --dry-run
+      - name: Publish independently versioned packages with npm Trusted Publishing
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_RELEASE_ENABLED: ${{ vars.NPM_RELEASE_ENABLED }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/release/publish.mjs release-artifacts --publish

@@ -33,6 +33,10 @@ function projectPath(root: string, filePath: string): string {
   return filePath ? relative(resolve(root), resolve(root, filePath)).split(sep).join('/') : '';
 }
 
+function countLabel(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
 function milliseconds(ms: number): string {
   return `${(ms / 1000).toFixed(2)}s`;
 }
@@ -86,7 +90,7 @@ function humanReport(result: LintRunResult, options: ReportOptions, pretty: bool
     for (const run of runs(result)) {
       const marker = pretty ? `${runIcon(run)} ` : '';
       lines.push(
-        `${marker}${linterNames[run.name].padEnd(10)} ${run.status.padEnd(8)} ${String(run.fileCount).padStart(4)} files    ${milliseconds(run.durationMs)}`
+        `${marker}${linterNames[run.name].padEnd(10)} ${run.status.padEnd(8)} ${String(run.fileCount).padStart(4)} ${(run.fileCount === 1 ? 'file' : 'files').padEnd(5)}    ${milliseconds(run.durationMs)}`
       );
     }
   }
@@ -113,7 +117,10 @@ function humanReport(result: LintRunResult, options: ReportOptions, pretty: bool
     lines.push(
       '',
       pretty ? '────────────────────────────────────────' : '----------------------------------------',
-      `${runs(result).reduce((sum, run) => sum + run.fileCount, 0)} files · ${result.errors} errors · ${result.warnings} warnings`,
+      `${countLabel(
+        runs(result).reduce((sum, run) => sum + run.fileCount, 0),
+        'file'
+      )} · ${countLabel(result.errors, 'error')} · ${countLabel(result.warnings, 'warning')}`,
       `${summary} in ${milliseconds(result.durationMs)}`
     );
   }
@@ -334,7 +341,7 @@ export function githubActionsReport(
   }
   lines.push(
     '',
-    `**${result.success && !result.operationalError ? 'Passed' : 'Failed'}** · ${result.errors} errors · ${result.warnings} warnings · ${milliseconds(result.durationMs)}`
+    `**${result.success && !result.operationalError ? 'Passed' : 'Failed'}** · ${countLabel(result.errors, 'error')} · ${countLabel(result.warnings, 'warning')} · ${milliseconds(result.durationMs)}`
   );
   for (const run of runs(result)) {
     if (run.note) lines.push('', `- ${linterNames[run.name]}: ${markdownText(run.note)}`);

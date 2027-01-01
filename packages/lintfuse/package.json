@@ -4,7 +4,8 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/krema/lintfuse.git"
+    "url": "git+https://github.com/krema/lintfuse.git",
+    "directory": "packages/lintfuse"
   },
   "engines": {
     "node": ">=20.19.0"
@@ -40,5 +41,25 @@
   },
   "dependencies": {
     "ignore": "^7.0.5"
-  }
+  },
+  "homepage": "https://github.com/krema/lintfuse#readme",
+  "bugs": {
+    "url": "https://github.com/krema/lintfuse/issues"
+  },
+  "keywords": [
+    "lintfuse",
+    "eslint",
+    "stylelint",
+    "lint",
+    "cli",
+    "typescript",
+    "vite",
+    "react",
+    "vue",
+    "svelte",
+    "nextjs",
+    "nuxt",
+    "astro",
+    "angular"
+  ]
 }

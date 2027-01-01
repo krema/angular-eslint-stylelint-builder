@@ -18,9 +18,11 @@ jobs:
       angular: ${{ steps.matrix.outputs.angular }}
       vite: ${{ steps.matrix.outputs.vite }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: pnpm
@@ -31,11 +33,16 @@ jobs:
         run: |
           pnpm build
           pnpm typecheck
-          pnpm test
+          pnpm test:coverage
           pnpm lint
           pnpm format:check
           node --test scripts/compatibility/*.test.mjs
           pnpm test:release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lintfuse-coverage
+          path: coverage/
+          if-no-files-found: error
       - name: Pack exact release artifacts
         run: |
           mkdir -p packages-artifact
@@ -43,7 +50,7 @@ jobs:
           pnpm --dir packages/angular-adapter pack --pack-destination "$PWD/packages-artifact"
           cd packages-artifact
           sha256sum ./*.tgz > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lintfuse-packages
           path: packages-artifact/
@@ -53,7 +60,7 @@ jobs:
         run: node scripts/compatibility/matrix.mjs compatibility-report.json
       - name: Record exact selected and incompatible versions
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compatibility-candidates
           path: compatibility-report.json
@@ -67,12 +74,14 @@ jobs:
       max-parallel: 8
       matrix: ${{ fromJSON(needs.prepare.outputs.angular) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lintfuse-packages
           path: packages-artifact
@@ -90,12 +99,14 @@ jobs:
       max-parallel: 8
       matrix: ${{ fromJSON(needs.prepare.outputs.vite) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lintfuse-packages
           path: packages-artifact
@@ -104,17 +115,94 @@ jobs:
         env:
           MATRIX_ROW: ${{ toJSON(matrix) }}
         run: node scripts/compatibility/run-fixture.mjs "$MATRIX_ROW" packages-artifact
-  verified:
-    needs: [prepare, angular, vite]
+  framework:
+    needs: prepare
     runs-on: ubuntu-latest
+    name: Framework · ${{ matrix.profile }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        profile: [react, vue, svelte, next, nuxt, astro]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: compatibility-candidates
-      - uses: actions/download-artifact@v4
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lintfuse-packages
           path: packages-artifact
+      - run: cd packages-artifact && sha256sum -c SHA256SUMS
+      - name: Verify native framework configuration with packed CLI
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: node scripts/compatibility/frameworks/run.mjs "$PROFILE" packages-artifact framework-evidence.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: framework-${{ matrix.profile }}
+          path: framework-evidence.json
+          if-no-files-found: error
+  quality:
+    needs: prepare
+    name: Package quality · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lintfuse-packages
+          path: packages-artifact
+      - name: Verify package metadata, TypeScript, CLI and OS-specific paths
+        if: runner.os != 'Linux'
+        run: node scripts/quality/check-packages.mjs packages-artifact
+      - name: Verify packed packages and produce consumer SBOMs
+        if: runner.os == 'Linux'
+        run: node scripts/quality/check-packages.mjs packages-artifact package-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
+        with:
+          name: lintfuse-package-evidence
+          path: package-evidence/
+          if-no-files-found: error
+  verified:
+    name: LintFuse required checks
+    needs: [prepare, angular, vite, framework, quality]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all verification jobs to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node -e 'if (Object.values(JSON.parse(process.env.NEEDS)).some(job => job.result !== "success")) process.exit(1)'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compatibility-candidates
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lintfuse-packages
+          path: packages-artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: framework-*
+          path: framework-evidence
       - name: Stamp the verified compatibility matrix
         run: |
           cd packages-artifact && sha256sum -c SHA256SUMS && cd ..
@@ -122,6 +210,11 @@ jobs:
           import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
           import { createHash } from 'node:crypto';
           const report = JSON.parse(readFileSync('compatibility-report.json', 'utf8'));
+          const frameworks = ['react', 'vue', 'svelte', 'next', 'nuxt', 'astro'];
+          report.frameworkDetails = frameworks.map(name => JSON.parse(readFileSync(`framework-evidence/framework-${name}/framework-evidence.json`, 'utf8')));
+          if (report.frameworkDetails.some((detail, index) => detail.framework !== frameworks[index])) throw new Error('Framework verification evidence missing or invalid.');
+          report.frameworks = frameworks;
+          report.platforms = ['ubuntu-latest', 'windows-latest', 'macos-latest'];
           report.verifiedAt = new Date().toISOString();
           report.commit = process.env.GITHUB_SHA;
           report.packageManifestHash = createHash('sha256').update(readFileSync('packages-artifact/SHA256SUMS')).digest('hex');
@@ -132,12 +225,16 @@ jobs:
             ...Object.entries(report.endpoints).map(([name, versions]) => `| ${name} | ${versions.join(', ')} |`), '',
             `- Angular: ${report.matrix.angular.length} valid cases`,
             `- Vite: ${report.matrix.vite.length} valid cases`,
+            `- Framework profiles: ${report.frameworks.join(', ')}`,
+            `- Package validation platforms: ${report.platforms.join(', ')}`,
             `- Excluded: ${report.excluded.length} incompatible cases (details in matrix artifact)`,
             '- Both npm and pnpm installations checked.',
           ];
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
           JS
-      - uses: actions/upload-artifact@v4
+      - name: Validate full release evidence against packed artifacts
+        run: node scripts/release/verify-evidence.mjs packages-artifact verified-compatibility.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compatibility-verified
           path: verified-compatibility.json

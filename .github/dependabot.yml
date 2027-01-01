@@ -1,12 +1,22 @@
 version: 2
 updates:
-  - package-ecosystem: "npm"
-    directory: "/"                # Root directory; change if your package.json is elsewhere
+  - package-ecosystem: npm
+    directory: /
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5   # Optional: limit open PRs
-    labels:
-      - "dependencies"
-      - "dependabot"
-    assignees:
-      - "krema"
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      development-patches:
+        dependency-type: development
+        update-types: [minor, patch]
+    labels: [dependencies, dependabot]
+    assignees: [krema]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ['*']
+    labels: [dependencies, dependabot]
+    assignees: [krema]

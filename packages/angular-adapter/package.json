@@ -4,7 +4,8 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/krema/lintfuse.git"
+    "url": "git+https://github.com/krema/lintfuse.git",
+    "directory": "packages/angular-adapter"
   },
   "engines": {
     "node": ">=20.19.0"
@@ -47,5 +48,18 @@
     "@angular/cli": {
       "optional": true
     }
-  }
+  },
+  "homepage": "https://github.com/krema/lintfuse/blob/main/docs/frameworks/angular.md",
+  "bugs": {
+    "url": "https://github.com/krema/lintfuse/issues"
+  },
+  "keywords": [
+    "lintfuse",
+    "angular",
+    "angular-cli",
+    "angular-builder",
+    "eslint",
+    "stylelint",
+    "lint"
+  ]
 }

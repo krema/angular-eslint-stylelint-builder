@@ -79,7 +79,7 @@ describe('reports', () => {
     expect(output).toContain('src/source, file.ts');
     expect(output).toContain('2:3');
     expect(output).toContain('no-debugger');
-    expect(output).toContain('3 files · 1 errors · 1 warnings');
+    expect(output).toContain('3 files · 1 error · 1 warning');
     expect(output).toContain('Linting failed in 1.25s');
     expect(output).not.toContain('\n::group::');
   });
@@ -252,7 +252,7 @@ describe('reports', () => {
     expect(output.summary).toContain('| ESLint | ❌ issues | 2 | 1 | 0 | 0.75s |');
     expect(output.summary).toContain('| Stylelint | ⚠️ issues | 1 | 0 | 1 | 0.50s |');
     expect(output.summary).toContain('Check &lt;syntax&gt; \\| file');
-    expect(output.summary).toContain('**Failed** · 1 errors · 1 warnings');
+    expect(output.summary).toContain('**Failed** · 1 error · 1 warning');
     expect(githubActionsReport(result, { quiet: true }).annotations).not.toContain('color-no-invalid-hex');
   });
 });
