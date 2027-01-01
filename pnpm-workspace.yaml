@@ -2,3 +2,14 @@ packages:
   - packages/*
 
 autoInstallPeers: false
+
+# Keep patched transitive dependencies until upstream ranges include the fixes.
+overrides:
+  'cross-spawn@<7.1.1': '^7.1.1'
+  'js-yaml@>=3.0.0 <3.15.3': '^3.15.3'
+  'js-yaml@>=4.0.0 <4.3.3': '^4.3.3'
+  'fast-uri@<3.1.9': '^3.1.9'
+  'source-map-js@<1.2.2': '^1.2.2'
+  'vite@>=7.0.0 <7.3.8': '^7.3.8'
+  'postcss-html>htmlparser2': '^12.0.0'
+  'domutils@<4.1.0': '^4.1.0'
