@@ -69,7 +69,7 @@ jobs:
           git config --local user.name krema
           git config --local user.email krema@users.noreply.github.com
       - name: Create or update version pull request
-        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v1
         with:
           title: 'Release LintFuse packages'
           commit: 'chore: version packages'
