@@ -123,11 +123,13 @@ async function runFixture(row, manager, artifactDirectory, publishedAdapter) {
     }
     const cli = join(directory, 'node_modules', '.bin', 'lintfuse');
     const ng = join(directory, 'node_modules', '.bin', 'ng');
-    const lint = async (expected, rules) => {
+    const lint = async (expected, rules, adapterOnly = false) => {
       if (row.track === 'angular') {
         await rm(join(directory, 'lint-report.json'), { force: true });
         run(ng, ['lint', 'app'], directory, expected);
         checkReport(JSON.parse(await readFile(join(directory, 'lint-report.json'), 'utf8')), rules);
+        if (!publishedAdapter && !adapterOnly)
+          checkReport(JSON.parse(run(cli, ['--format', 'json'], directory, expected).stdout), rules);
       } else {
         const result = run(cli, ['--format', 'json'], directory, expected);
         const report = JSON.parse(result.stdout);
@@ -164,7 +166,7 @@ async function runFixture(row, manager, artifactDirectory, publishedAdapter) {
       const config = JSON.parse(await readFile(join(directory, 'angular.json'), 'utf8'));
       config.projects.app.architect.lint.options.stylelintFilePatterns = [];
       await writeFile(join(directory, 'angular.json'), JSON.stringify(config));
-      await lint(1, ['no-debugger']);
+      await lint(1, ['no-debugger'], true);
     }
     // Malformed config must fail rather than be reported as a successful clean run.
     await writeFile(join(directory, 'eslint.config.mjs'), 'export default [;\n');
@@ -173,7 +175,11 @@ async function runFixture(row, manager, artifactDirectory, publishedAdapter) {
       row.track === 'angular' ? ['lint', 'app'] : ['--format', 'json'],
       { cwd: directory, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'false', GITHUB_STEP_SUMMARY: '' } }
     );
-    assert.ok(broken.status !== null && broken.status !== 0, 'Invalid configuration must cause nonzero exit');
+    assert.equal(
+      broken.status,
+      row.track === 'angular' ? 1 : 2,
+      'Invalid configuration must cause operational failure'
+    );
     console.log(
       `Verified ${row.track} ${row.host}: ${manager} (clean, findings, configuration failure${row.track === 'angular' ? ', explicit empty patterns' : ''})`
     );

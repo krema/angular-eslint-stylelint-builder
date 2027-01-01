@@ -1,7 +1,7 @@
 import { createBuilder } from '@angular-devkit/architect';
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import type { JsonObject } from '@angular-devkit/core';
-import { renderOutput, runLint } from '@krema/lintfuse';
+import { renderOutput, runLint, sanitizeDiagnostic } from '@krema/lintfuse';
 import type { LintOptions } from '@krema/lintfuse';
 
 export type BuilderOptions = Omit<LintOptions, 'root'> & JsonObject & { noEslintrc?: boolean };
@@ -18,7 +18,7 @@ export async function builder(options: BuilderOptions, context: BuilderContext):
     for (const diagnostic of diagnostics) context.logger.warn(diagnostic);
     return { success: result.success };
   } catch (error) {
-    context.logger.error(error instanceof Error ? error.message : String(error));
+    context.logger.error(sanitizeDiagnostic(error instanceof Error ? error.message : String(error)));
     return { success: false };
   }
 }

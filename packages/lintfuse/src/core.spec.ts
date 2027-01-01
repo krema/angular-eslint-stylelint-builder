@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { runLint, exitCode } from './core.js';
 import { loadStylelint } from './local-linters.js';
@@ -35,6 +35,54 @@ describe('LintFuse core', () => {
     expect(exitCode(result)).toBe(1);
   });
 
+  it('honors inherited and nested configurations and automatic ignores for embedded style types', async () => {
+    await writeFile(
+      resolve(root, 'shared.mjs'),
+      "export default {rules:{'color-no-invalid-hex':true},overrides:[{files:['**/*.vue','**/*.svelte','**/*.html'],customSyntax:'postcss-html'}]};"
+    );
+    await writeFile(resolve(root, 'stylelint.config.mjs'), "export default {extends:['./shared.mjs']};");
+    await writeFile(resolve(root, 'view.svelte'), '<style>.x { color: #zzzzzz; }</style>');
+    await writeFile(resolve(root, 'app.component.html'), '<style>.x { color: #zzzzzz; }</style>');
+    await mkdir(resolve(root, 'nested'));
+    await writeFile(
+      resolve(root, 'nested/stylelint.config.mjs'),
+      "export default {extends:['../shared.mjs'],overrides:[{files:['**/*.html'],customSyntax:'postcss-html'}]};"
+    );
+    await writeFile(resolve(root, 'nested/view.html'), '<style>.x { color: #zzzzzz; }</style>');
+    await mkdir(resolve(root, 'ignored'));
+    await writeFile(resolve(root, 'ignored/stylelint.config.mjs'), 'export default [;');
+    await writeFile(resolve(root, 'ignored/view.html'), '<style>.x { color: #zzzzzz; }</style>');
+    await writeFile(resolve(root, 'ignored.vue'), '<style>.x { color: #zzzzzz; }</style>');
+    await writeFile(resolve(root, '.stylelintignore'), 'ignored.vue\nignored/\n');
+    const result = await runLint({ root, eslintFilePatterns: [] });
+    expect(result.operationalError).toBe(false);
+    expect(result.stylelint.files.map(file => file.filePath)).toEqual(
+      expect.arrayContaining([resolve(root, 'view.svelte'), resolve(root, 'app.component.html')])
+    );
+    expect(result.stylelint.files.some(file => file.filePath === resolve(root, 'ignored.vue'))).toBe(false);
+    expect(result.stylelint.files.some(file => file.filePath === resolve(root, 'nested/view.html'))).toBe(true);
+    expect(result.errors).toBe(3);
+  });
+
+  it('combines sequential ESLint and Stylelint fixes in one tagged-template source', async () => {
+    await writeFile(
+      resolve(root, 'stylelint.config.mjs'),
+      "export default {rules:{'color-hex-length':'short'},overrides:[{files:['**/*.js'],customSyntax:'postcss-lit'}]};"
+    );
+    const filename = resolve(root, 'component.js');
+    await writeFile(filename, 'const styles = css`.x { color: #ffffff; }`\n');
+    const result = await runLint({
+      root,
+      eslintFilePatterns: ['component.js'],
+      stylelintFilePatterns: ['component.js'],
+      fix: true,
+    });
+    expect(result.success).toBe(true);
+    const content = await readFile(filename, 'utf8');
+    expect(content).toContain('#fff');
+    expect(content.trimEnd()).toMatch(/`;$/);
+  });
+
   it('supports explicit globs, intentional skip and native ignores', async () => {
     await writeFile(resolve(root, 'good.css'), '.x { color: red; }');
     await writeFile(resolve(root, 'bad.css'), '.x { color: #zzzzzz; }');
@@ -52,6 +100,10 @@ describe('LintFuse core', () => {
       "export default {customSyntax:'postcss-html',rules:{'color-no-invalid-hex':true}};"
     );
     await writeFile(resolve(root, 'embedded.html'), '<style>.x { color: #zzzzzz; }</style>');
+    await writeFile(resolve(root, 'app.js'), 'const clean = true;\n');
+    const ambiguous = await runLint({ root, eslintFilePatterns: ['app.js'] });
+    expect(exitCode(ambiguous)).toBe(2);
+    expect(ambiguous.stylelint.error).toContain('--stylelint-files');
     const linter = await loadStylelint(root);
     const selection = await discoverStylelintFiles(linter, root);
     expect(selection.files).not.toContain(resolve(root, 'embedded.html'));

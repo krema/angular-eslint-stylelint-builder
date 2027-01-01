@@ -217,7 +217,11 @@ function sarifReport(result: LintRunResult, options: ReportOptions): string {
   const allFindings = findings(result, options);
   const directory = resolve(result.root);
   const rootUri = pathToFileURL(directory.endsWith(sep) ? directory : `${directory}${sep}`).href;
-  const sarifRuns = runs(result).map(run => {
+  const aggregateError = result.operationalError && !runs(result).some(run => run.status === 'error');
+  const sarifRuns = runs(result).map((run, index) => {
+    const runError =
+      run.error ??
+      (aggregateError && index === 0 ? 'LintFuse could not complete linting; no files were processed.' : undefined);
     const linterFindings = allFindings.filter(item => item.linter === run.name);
     const rules = Array.from(new Set(linterFindings.map(item => item.rule))).map(id => ({ id }));
     return {
@@ -225,8 +229,8 @@ function sarifReport(result: LintRunResult, options: ReportOptions): string {
       originalUriBaseIds: { '%SRCROOT%': { uri: rootUri } },
       invocations: [
         {
-          executionSuccessful: run.status !== 'error',
-          ...(run.error ? { toolExecutionNotifications: [{ level: 'error', message: { text: run.error } }] } : {}),
+          executionSuccessful: run.status !== 'error' && !runError,
+          ...(runError ? { toolExecutionNotifications: [{ level: 'error', message: { text: runError } }] } : {}),
         },
       ],
       results: linterFindings.map(item => {

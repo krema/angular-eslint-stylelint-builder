@@ -26,12 +26,21 @@ export async function renderOutput(result: LintRunResult, options: LintOptions, 
   const human = (format === 'pretty' || format === 'text') && !options.outputFile;
   for (const linter of [result.eslint, result.stylelint]) {
     if (!human && linter.error) diagnostics.push(`${linter.name}: ${linter.error}`);
-    if ((!human || options.silent) && linter.note && linter.status !== 'skipped') {
+    if ((!human || options.silent) && linter.note) {
       diagnostics.push(`${linter.name}: ${linter.note}`);
     }
   }
   if (result.operationalError && !result.eslint.error && !result.stylelint.error) {
     diagnostics.push('No files were linted. Check the project configuration or use explicit file patterns.');
   }
-  return { output, annotations, diagnostics };
+  return { output, annotations, diagnostics: diagnostics.map(sanitizeDiagnostic) };
+}
+
+/** Keep auxiliary text on one line so it cannot introduce CI workflow commands. */
+export function sanitizeDiagnostic(value: string): string {
+  const cleaned = Array.from(value, char => {
+    const code = char.charCodeAt(0);
+    return code < 32 || (code >= 127 && code <= 159) ? ' ' : char;
+  }).join('');
+  return cleaned.startsWith('::') ? `LintFuse: ${cleaned}` : cleaned;
 }

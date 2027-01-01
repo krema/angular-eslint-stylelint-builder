@@ -104,7 +104,7 @@ When `GITHUB_ACTIONS=true`, LintFuse emits file annotations and appends a Markdo
 
 ## Compatibility
 
-The support policy covers the current and previous stable major for Angular, Vite, ESLint and Stylelint, subject to their own Node.js engine and peer requirements. The initial LintFuse target ranges are shown below. New upstream releases trigger fresh compatibility discovery and verification; support is only confirmed by the full successful compatibility run.
+The support policy covers the current and previous stable major for Angular, Vite, ESLint and Stylelint, subject to their own Node.js engine and peer requirements. Angular CLI/DevKit and framework endpoints are paired at corresponding low/latest releases within each Angular major; Node.js is tested at the minimum and latest compatible stable even-major runtime releases. The initial LintFuse target ranges are shown below. New upstream releases trigger fresh compatibility discovery and verification; support is only confirmed by the full successful compatibility run.
 
 | Technology           | Target major ranges                                |
 | -------------------- | -------------------------------------------------- |

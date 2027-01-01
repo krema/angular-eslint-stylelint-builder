@@ -1,3 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import { Ajv } from 'ajv';
+import { createRequire } from 'node:module';
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { legacyFormatter } from './core.js';
+import { renderOutput, sanitizeDiagnostic } from './output.js';
 import { resolve } from 'node:path';
 import type { ESLint } from 'eslint';
 import { describe, expect, it, vi } from 'vitest';
@@ -105,6 +111,50 @@ describe('reports', () => {
     expect(await formatReport(result, 'stylish', { quiet: true }, formatter)).toBe('<legacy/>');
     expect(result.stylelint.files[0].messages).toHaveLength(1);
     await expect(formatReport(result, 'unknown')).rejects.toThrow('unavailable');
+  });
+
+  it('loads ESLint stylish and a real file-based formatter through the installed API', async () => {
+    const result = example();
+    const formatter = (format: string, files: ESLint.LintResult[]) => legacyFormatter(process.cwd(), format, files);
+    expect(await formatReport(result, 'stylish', {}, formatter)).toContain('no-debugger');
+    expect(await formatReport(result, resolve('test/custom-formatter.cjs'), {}, formatter)).toBe('custom:2');
+  });
+
+  it('validates JUnit XML and the full SARIF schema including an aggregate error', async () => {
+    const result = example();
+    const junit = await formatReport(result, 'junit');
+    expect(XMLValidator.validate(junit)).toBe(true);
+    const parsed = new XMLParser({ ignoreAttributes: false }).parse(junit);
+    expect(parsed.testsuites['@_tests']).toBe('3');
+    const ajv = new Ajv({ strict: false });
+    const addFormats = createRequire(import.meta.url)('ajv-formats') as (instance: Ajv) => void;
+    addFormats(ajv);
+    const schema = JSON.parse(await readFile(resolve('test/sarif-2.1.0.schema.json'), 'utf8'));
+    const validate = ajv.compile(schema);
+    const sarif = JSON.parse(await formatReport(result, 'sarif'));
+    expect(validate(sarif), JSON.stringify(validate.errors)).toBe(true);
+    result.eslint = { ...result.eslint, files: [], status: 'skipped', fileCount: 0 };
+    result.stylelint = { ...result.stylelint, files: [], status: 'skipped', fileCount: 0 };
+    result.operationalError = true;
+    result.success = false;
+    const skipped = JSON.parse(await formatReport(result, 'sarif'));
+    expect(validate(skipped), JSON.stringify(validate.errors)).toBe(true);
+    expect(skipped.runs[0].invocations[0].executionSuccessful).toBe(false);
+  });
+
+  it('keeps ambiguity notes visible with machine output and escapes control characters in diagnostics', async () => {
+    const result = example();
+    result.stylelint = {
+      ...result.stylelint,
+      status: 'skipped',
+      files: [],
+      fileCount: 0,
+      note: 'Ambiguous syntax\n::warning::use a glob',
+    };
+    const rendered = await renderOutput(result, { root, format: 'json', github: false }, false);
+    expect(JSON.parse(rendered.output)).toHaveLength(1);
+    expect(rendered.diagnostics).toEqual(['stylelint: Ambiguous syntax ::warning::use a glob']);
+    expect(sanitizeDiagnostic('::error::foo\n::group::bar')).toBe('LintFuse: ::error::foo ::group::bar');
   });
 
   it('renders JUnit test suites with escaped findings, errors and warnings', async () => {

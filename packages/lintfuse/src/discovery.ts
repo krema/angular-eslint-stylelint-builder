@@ -1,6 +1,7 @@
-import { readdir } from 'node:fs/promises';
-import { dirname, extname, resolve } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
+import { dirname, extname, relative, resolve, sep } from 'node:path';
 import type stylelint from 'stylelint';
+import ignore from 'ignore';
 
 const stylesheetExtensions = new Set(['.css', '.scss', '.sass', '.less', '.pcss', '.sss']);
 const ignoredDirectories = new Set([
@@ -37,7 +38,17 @@ export async function discoverStylelintFiles(
   root: string,
   configFile?: string
 ): Promise<StylelintSelection> {
-  const candidates = await listFiles(root);
+  const nativeIgnore = ignore();
+  // Avoid resolving configurations for candidates excluded by Stylelint's standard ignore file.
+  // The actual lint run still owns all configured ignore handling.
+  try {
+    nativeIgnore.add(await readFile(resolve(root, '.stylelintignore'), 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const candidates = (await listFiles(root)).filter(
+    file => !nativeIgnore.ignores(relative(root, file).split(sep).join('/'))
+  );
   const files: string[] = [];
   const directorySyntax = new Map<string, unknown>();
   let ambiguous = false;

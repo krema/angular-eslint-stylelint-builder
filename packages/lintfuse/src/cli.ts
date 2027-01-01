@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { runLint, exitCode } from './core.js';
-import { renderOutput } from './output.js';
+import { renderOutput, sanitizeDiagnostic } from './output.js';
 import type { LintOptions } from './types.js';
 
 const help = `LintFuse — run ESLint and Stylelint together
@@ -86,6 +86,6 @@ async function main() {
 }
 
 main().catch(error => {
-  process.stderr.write(`LintFuse: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`LintFuse: ${sanitizeDiagnostic(error instanceof Error ? error.message : String(error))}\n`);
   process.exitCode = 2;
 });

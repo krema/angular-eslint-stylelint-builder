@@ -95,8 +95,10 @@ jobs:
         run: |
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
+            import { createHash } from "node:crypto";
             const evidence = JSON.parse(readFileSync("release-evidence/verified-compatibility.json", "utf8"));
-            if (evidence.commit !== process.env.GITHUB_SHA || !evidence.verifiedAt ||
+            const artifactHash = createHash("sha256").update(readFileSync("release-artifacts/SHA256SUMS")).digest("hex");
+            if (evidence.packageManifestHash !== artifactHash || evidence.commit !== process.env.GITHUB_SHA || !evidence.verifiedAt ||
                 !evidence.matrix?.angular?.length || !evidence.matrix?.vite?.length) {
               throw new Error("Missing complete compatibility evidence for the release revision.");
             }
