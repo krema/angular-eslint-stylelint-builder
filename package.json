@@ -38,10 +38,10 @@
     "postcss-scss": "^4.0.9",
     "prettier": "^3.8.1",
     "rxjs": "^7.8.2",
-    "semver": "^7.7.2",
+    "semver": "^7.8.6",
     "stylelint": "^18.3.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.4"
+    "vitest": "^4.1.12"
   },
   "packageManager": "pnpm@10.34.10"
 }

@@ -25,6 +25,8 @@ jobs:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Audit all workspace dependencies
+        run: pnpm audit
       - name: Required build, unit, lint and format checks
         run: |
           pnpm build
