@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "projects": {
+    "app": {
+      "root": "",
+      "projectType": "application",
+      "architect": {
+        "lint": {
+          "builder": "@krema/angular-eslint-stylelint-builder:lint",
+          "options": {
+            "eslintFilePatterns": ["src/**/*.js"],
+            "stylelintFilePatterns": ["src/**/*.css"],
+            "format": "json",
+            "outputFile": "lint-report.json"
+          }
+        }
+      }
+    }
+  }
+}

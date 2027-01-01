@@ -2,38 +2,27 @@ name: Unit Test
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
-  checks: write
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  build:
+  unit:
     runs-on: ubuntu-latest
-
     steps:
-    - name: Install pnpm
-      run: npm install -g pnpm@10
-
-    - name: ⤵️ Check out code from GitHub
-      uses: actions/checkout@v3
-
-    - name: 🏗 Setup node version
-      uses: actions/setup-node@v3
-      with:
-        node-version: 22
-        cache: 'pnpm'
-
-    - name: 🏗 Install dependencies
-      run: pnpm install --frozen-lockfile
-
-    - name: 🏗 Build Library
-      run: pnpm build --if-present
-
-    - name: 🧪 Run tests
-      run: |
-           pnpm test
-           pnpm lint
-           pnpm format:check
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: node --test scripts/compatibility/*.test.mjs
+      - run: pnpm test:release

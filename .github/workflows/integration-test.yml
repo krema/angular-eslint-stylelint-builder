@@ -2,111 +2,141 @@ name: Integration Test
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
-  checks: write
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  build:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      angular: ${{ steps.matrix.outputs.angular }}
+      vite: ${{ steps.matrix.outputs.vite }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Required build, unit, lint and format checks
+        run: |
+          pnpm build
+          pnpm typecheck
+          pnpm test
+          pnpm lint
+          pnpm format:check
+          node --test scripts/compatibility/*.test.mjs
+          pnpm test:release
+      - name: Pack exact release artifacts
+        run: |
+          mkdir -p packages-artifact
+          pnpm --dir packages/lintfuse pack --pack-destination "$PWD/packages-artifact"
+          pnpm --dir packages/angular-adapter pack --pack-destination "$PWD/packages-artifact"
+          cd packages-artifact
+          sha256sum ./*.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lintfuse-packages
+          path: packages-artifact/
+          if-no-files-found: error
+      - name: Generate complete compatibility matrix from upstream release metadata
+        id: matrix
+        run: node scripts/compatibility/matrix.mjs compatibility-report.json
+      - name: Record exact selected and incompatible versions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-candidates
+          path: compatibility-report.json
+          if-no-files-found: warn
+  angular:
+    needs: prepare
+    runs-on: ubuntu-latest
+    name: Angular ${{ matrix.host }} · ESLint ${{ matrix.eslint }} · Stylelint ${{ matrix.stylelint }} · Node ${{ matrix.node }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - angular-version: 18
-            node-version: 20
-            os: ubuntu-latest
-          - angular-version: 19
-            node-version: 20
-            os: ubuntu-latest
-          - angular-version: 20
-            node-version: 22
-            os: ubuntu-latest
-
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.prepare.outputs.angular) }}
     steps:
-    - name: Install pnpm
-      run: npm install -g pnpm@10 npm-check-updates
-
-    - name: ⤵️ Check out code from GitHub
-      uses: actions/checkout@v3
-
-    - name: 🏗 Setup node version
-      uses: actions/setup-node@v3
-      with:
-        node-version: ${{ matrix.node-version }}
-        cache: 'pnpm'
-    - run: |
-           pnpm install --frozen-lockfile
-
-    - name: 🏗 Setup Angular Project Version ${{ matrix.angular-version }}
-      run: |
-           mkdir -p tmp
-           cd tmp
-           pnpm dlx @angular/cli@${{ matrix.angular-version }} new --create-application --package-manager=pnpm --skip-install --defaults -g -t -s -S angular${{ matrix.angular-version }}
-           cd angular${{ matrix.angular-version }}
-           ncu --target minor -u jasmine-core
-           pnpm install
-
-    - name: 🏗 Build Library
-      run: |
-           pnpm install --frozen-lockfile
-           pnpm build
-           mkdir -p tmp/dist
-           cd out
-           pnpm pack --pack-destination ../tmp/dist
-           cd ../tmp/dist
-           echo "LIBRARY=$(find . -mindepth 1 -print -quit)" >> $GITHUB_ENV
-
-    - name: 🔗 Link Library into Angular Project Version  ${{ matrix.angular-version }}
-      run: |
-           cd tmp/angular${{ matrix.angular-version }}
-           pnpm config set auto-install-peers true --location project
-           pnpm install --save ../dist/${{ env.LIBRARY }}
-           pnpm install
-           pnpm exec ng version
-
-    - name: ✅ Add Linter configuration to angular.json into Angular Project Version ${{ matrix.angular-version }}
-      run: |
-           cd tmp/angular${{ matrix.angular-version }}
-           jq -r '.projects.angular${{ matrix.angular-version }}.architect.lint = {"builder":"@krema/angular-eslint-stylelint-builder:lint","options":{"eslintFilePatterns":["src/app/*.ts"],"stylelintFilePatterns":["src/app/*.css"]}}' angular.json > angular.json.tmp
-           mv -f angular.json.tmp angular.json
-
-    - name: 🚁 Move test & config files into Angular Project Version ${{ matrix.angular-version }}
-      run: |
-           cp test/eslint.config.js tmp/angular${{ matrix.angular-version }}
-           cp test/stylelint.config.js tmp/angular${{ matrix.angular-version }}
-           rm -rf tmp/angular${{ matrix.angular-version }}/src/app/*
-           cp test/src/* tmp/angular${{ matrix.angular-version }}/src/app
-           cd tmp/angular${{ matrix.angular-version }}/src/app
-           for f in *.ts.bak; do mv -- "$f" "${f%.bak}"; done
-           for f in *.css.bak; do mv -- "$f" "${f%.bak}"; done
-           cd -
-
-    - name: 🛠️ Patch package.json for ESM in Angular <= 17
-      if: ${{ matrix.angular-version <= 17 }}
-      run: |
-        cd tmp/angular${{ matrix.angular-version }}
-        jq '. + {"type": "module"}' package.json > package.json.tmp && mv package.json.tmp package.json
-
-    - name: 🚀 Run Linter in Angular Project Version ${{ matrix.angular-version }}
-      run: |
-           cd tmp/angular${{ matrix.angular-version }}
-           set +e
-           pnpm exec ng lint > result.txt
-           set -e
-           cat result.txt
-           grep -Fx "✖ 15 problems (15 errors, 0 warnings)" result.txt && echo "SUCCESS=1" >> $GITHUB_ENV || echo "SUCCESS=0" >> $GITHUB_ENV
-
-    - name: Assert result
-      if: ${{ env.SUCCESS != 1 }}
-      uses: actions/github-script@v6
-      with:
-        script: |
-            core.setFailed('Linter didn\'t work')
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: lintfuse-packages
+          path: packages-artifact
+      - run: cd packages-artifact && sha256sum -c SHA256SUMS
+      - name: Verify Angular adapter in external npm and pnpm projects
+        env:
+          MATRIX_ROW: ${{ toJSON(matrix) }}
+        run: node scripts/compatibility/run-fixture.mjs "$MATRIX_ROW" packages-artifact
+  vite:
+    needs: prepare
+    runs-on: ubuntu-latest
+    name: Vite ${{ matrix.host }} · ESLint ${{ matrix.eslint }} · Stylelint ${{ matrix.stylelint }} · Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.prepare.outputs.vite) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: lintfuse-packages
+          path: packages-artifact
+      - run: cd packages-artifact && sha256sum -c SHA256SUMS
+      - name: Verify standalone CLI in external npm and pnpm projects
+        env:
+          MATRIX_ROW: ${{ toJSON(matrix) }}
+        run: node scripts/compatibility/run-fixture.mjs "$MATRIX_ROW" packages-artifact
+  verified:
+    needs: [prepare, angular, vite]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: compatibility-candidates
+      - uses: actions/download-artifact@v4
+        with:
+          name: lintfuse-packages
+          path: packages-artifact
+      - name: Stamp the verified compatibility matrix
+        run: |
+          cd packages-artifact && sha256sum -c SHA256SUMS && cd ..
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          const report = JSON.parse(readFileSync('compatibility-report.json', 'utf8'));
+          report.verifiedAt = new Date().toISOString();
+          report.commit = process.env.GITHUB_SHA;
+          report.packageManifestHash = createHash('sha256').update(readFileSync('packages-artifact/SHA256SUMS')).digest('hex');
+          writeFileSync('verified-compatibility.json', JSON.stringify(report, null, 2));
+          const lines = [
+            '## Verified LintFuse compatibility', '',
+            '| Technology | Verified boundary versions |', '| --- | --- |',
+            ...Object.entries(report.endpoints).map(([name, versions]) => `| ${name} | ${versions.join(', ')} |`), '',
+            `- Angular: ${report.matrix.angular.length} valid cases`,
+            `- Vite: ${report.matrix.vite.length} valid cases`,
+            `- Excluded: ${report.excluded.length} incompatible cases (details in matrix artifact)`,
+            '- Both npm and pnpm installations checked.',
+          ];
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-verified
+          path: verified-compatibility.json
+          if-no-files-found: error

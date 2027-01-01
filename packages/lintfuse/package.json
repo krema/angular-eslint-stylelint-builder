@@ -1,0 +1,41 @@
+{
+  "license": "MIT",
+  "author": "Andr\u00e9 Kremser",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/krema/lintfuse.git"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "name": "@krema/lintfuse",
+  "description": "Run project-local ESLint and Stylelint with one command",
+  "version": "1.0.0",
+  "bin": {
+    "lintfuse": "./dist/cli.js"
+  },
+  "peerDependencies": {
+    "eslint": ">=9.0.0 <11.0.0",
+    "stylelint": ">=17.0.0 <19.0.0"
+  }
+}
